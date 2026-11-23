@@ -1,0 +1,10 @@
+{
+  "__comment__": "XEPTA backend config. Environment variables override these.",
+  "api_key": "",
+  "model": "deepseek/deepseek-chat",
+  "host": "127.0.0.1",
+  "port": 8737,
+  "sandbox_mode": "restrict",
+  "tool_whitelist": ["nmap", "nikto", "nuclei", "whois", "dig", "ping", "host"],
+  "tool_timeout": 120
+}

@@ -1,0 +1,33 @@
+# Secrets & local environment files
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+
+# Node / Next.js
+node_modules/
+.pnpm-store/
+.next/
+out/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyc
+.venv/
+.pytest_cache/
+
+# Logs & temporary/probe artifacts
+*.log
+api_test_res.json
+probe_*.txt
+probe_config.py
+.acl-recovery/
+.tmp/
+
+# Build / package artifacts
+*.deb
+.DS_Store
+Thumbs.db

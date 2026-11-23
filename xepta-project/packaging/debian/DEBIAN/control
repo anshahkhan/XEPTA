@@ -1,0 +1,13 @@
+Package: xepta
+Version: 1.0.0
+Section: net
+Priority: optional
+Architecture: amd64
+Maintainer: Team OrbitX <xepta@orbitx.edu.pk>
+Depends: python3 (>= 3.10), python3-pip, nmap, nikto, whois, dnsutils
+Suggests: nuclei
+Description: XAI Exploit Planner & Target Assistant (XEPTA)
+ Standalone AI-powered penetration testing and reconnaissance assistant
+ featuring Explainable AI (XAI) transparent reasoning, local sandboxed execution,
+ and integration with Nmap, Nikto, Nuclei, Whois, and Dig.
+ Project Proposal by Team OrbitX (FAST NUCES).

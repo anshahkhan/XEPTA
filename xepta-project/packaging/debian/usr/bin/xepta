@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# XEPTA Desktop Launcher
+set -e
+
+INSTALL_DIR="/opt/xepta"
+BACKEND_PORT=8737
+FRONTEND_PORT=3002
+
+echo "[XEPTA] Starting XEPTA background services..."
+
+# Start backend server
+cd "$INSTALL_DIR/backend"
+python3 main.py --port "$BACKEND_PORT" &
+BACKEND_PID=$!
+
+# Start frontend web interface
+cd "$INSTALL_DIR/frontend"
+if command -v node >/dev/null 2>&1; then
+    npx next start -p "$FRONTEND_PORT" &
+    FRONTEND_PID=$!
+fi
+
+cleanup() {
+    echo "[XEPTA] Stopping services..."
+    kill "$BACKEND_PID" 2>/dev/null || true
+    if [ -n "$FRONTEND_PID" ]; then
+        kill "$FRONTEND_PID" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT INT TERM
+
+# Wait for server to listen
+sleep 2
+
+# Open browser window
+if command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "http://localhost:$FRONTEND_PORT" || true
+elif command -v sensible-browser >/dev/null 2>&1; then
+    sensible-browser "http://localhost:$FRONTEND_PORT" || true
+fi
+
+echo "[XEPTA] Application running at http://localhost:$FRONTEND_PORT (Press Ctrl+C to exit)"
+wait "$BACKEND_PID"

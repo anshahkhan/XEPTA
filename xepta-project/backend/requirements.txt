@@ -1,0 +1,10 @@
+# XEPTA backend — Python standard library only.
+# No runtime dependencies are required to run the server.
+#
+# Optional, only if you later swap in FastAPI/uvicorn:
+# fastapi
+# uvicorn[standard]
+#
+# This project intentionally ships with zero third-party deps so the prototype
+# runs anywhere with Python 3.10+ out of the box.
+python >= 3.10

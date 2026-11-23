@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=XEPTA
+GenericName=AI Penetration Testing Assistant
+Comment=Explainable AI Penetration Testing and Reconnaissance Assistant
+Exec=/usr/bin/xepta
+Icon=security-high
+Terminal=false
+Categories=Network;Security;Auditing;Development;
+Keywords=Security;Penetration;Nmap;Reconnaissance;XAI;
+StartupNotify=true

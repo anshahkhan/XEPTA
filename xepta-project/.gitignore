@@ -1,0 +1,21 @@
+# dependencies
+node_modules/
+.pnp
+
+# next.js
+.next/
+out/
+
+# misc
+*.log
+.env*.local
+.DS_Store
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# xexta temp / recovery
+.acl-recovery/
+.tmp/
