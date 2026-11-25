@@ -5,6 +5,7 @@ Serves a small JSON REST API that the Next.js frontend talks to:
   GET  /api/health       -> service status + tool catalog
   GET  /api/tools        -> catalog of available tools
   POST /api/chat         -> {message} -> plan (XAI) + execution results
+  POST /api/chat/stream  -> {message} -> SSE live AI decision + step events
   POST /api/run          -> {tool, target, args} -> single tool run
   GET  /api/config       -> runtime config essentials (no secrets beyond key-present flag)
 
@@ -64,9 +65,11 @@ class XeptaAPIHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         route = parsed.path
         if route == "/api/health":
-            self._send_json(200, self.server.state.health)
+            health = dict(self.server.state.health)
+            health["tools"] = len(self.server.state.toolbox.catalog())
+            self._send_json(200, health)
         elif route == "/api/tools":
-            self._send_json(200, self.server.state.tools)
+            self._send_json(200, self.server.state.toolbox.catalog())
         elif route == "/api/config":
             cfg = self.server.state.config
             self._send_json(
@@ -93,6 +96,8 @@ class XeptaAPIHandler(BaseHTTPRequestHandler):
         try:
             if route == "/api/chat":
                 self._handle_chat(body)
+            elif route == "/api/chat/stream":
+                self._handle_chat_stream(body)
             elif route == "/api/run":
                 self._handle_run(body)
             else:
@@ -109,8 +114,41 @@ class XeptaAPIHandler(BaseHTTPRequestHandler):
             return
         agent: Agent = self.server.state.agent
         plan = agent.plan_and_execute(message, dryrun=dryrun)
-        plan = enrich_plan(plan, self.server.state.tools)
+        plan = enrich_plan(plan, self.server.state.toolbox.catalog())
         self._send_json(200, {"reply": self._reply_text(plan), "plan": plan.to_dict()})
+
+    def _handle_chat_stream(self, body):
+        message = (body.get("message") or "").strip()
+        dryrun = bool(body.get("dryrun", False))
+        if not message:
+            self._send_json(400, {"error": "message is required"})
+            return
+
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+        def _emit_sse(event: dict):
+            evt_type = str(event.get("type") or "message")
+            payload = f"event: {evt_type}\ndata: {json.dumps(event)}\n\n".encode("utf-8")
+            try:
+                self.wfile.write(payload)
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+
+        try:
+            agent: Agent = self.server.state.agent
+            plan = agent.plan_and_execute(message, dryrun=dryrun, on_event=_emit_sse)
+            plan = enrich_plan(plan, self.server.state.toolbox.catalog())
+            _emit_sse({"type": "finished", "reply": self._reply_text(plan), "plan": plan.to_dict()})
+        except Exception as exc:  # noqa: BLE001
+            _emit_sse({"type": "error", "error": str(exc)})
 
     def _handle_run(self, body):
         tool = (body.get("tool") or "").strip()

@@ -93,9 +93,9 @@ class Config:
     @property
     def tool_timeout(self):
         try:
-            return int(self.get("XEPTA_TOOL_TIMEOUT", 120))
+            return int(self.get("XEPTA_TOOL_TIMEOUT", 300))
         except ValueError:
-            return 120
+            return 300
 
     @property
     def sandbox_mode(self):
@@ -113,10 +113,33 @@ class Config:
             t.strip()
             for t in self.get(
                 "XEPTA_TOOL_WHITELIST",
-                "nmap,nikto,nuclei,whois,dig,ping,host,gobuster,whatweb,wafw00f,sslscan,traceroute,curl",
+                (
+                    "nmap,nikto,nuclei,whois,dig,ping,host,gobuster,whatweb,"
+                    "wafw00f,sslscan,traceroute,curl,wsl_run,wsl_exec,wsl_install,"
+                    "crtsh_subdomains,rdap_asn_lookup,dns_security_audit,"
+                    "cve_nvd_search,cisa_kev_check,security_headers_grader,"
+                    "export_assessment_report"
+                ),
             ).lower().split(",")
             if t.strip()
         ]
+
+    @property
+    def mcp_enabled(self):
+        return str(self.get("XEPTA_MCP_ENABLED", "true")).lower() in ("1", "true", "yes", "on")
+
+    @property
+    def mcp_servers(self):
+        raw = self.get("XEPTA_MCP_SERVERS", None)
+        if isinstance(raw, dict):
+            return raw
+        if isinstance(raw, str) and raw.strip():
+            try:
+                loaded = json.loads(raw)
+                return loaded if isinstance(loaded, dict) else {}
+            except json.JSONDecodeError:
+                return {}
+        return {}
 
     @property
     def wsl_distro(self):

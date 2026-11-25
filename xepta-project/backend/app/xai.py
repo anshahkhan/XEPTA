@@ -35,9 +35,12 @@ def enrich_plan(plan: Plan, tools_catalog: list[dict]) -> Plan:
         risk = meta.get("risk", "low") if meta else "low"
 
         llm_reason = (
-            plan.xai.reasoning[i - 1]
-            if i - 1 < len(plan.xai.reasoning) and plan.xai.reasoning[i - 1]
-            else f"Selected to perform {desc.lower()} against {step.target}."
+            step.recovery_reason
+            or (
+                plan.xai.reasoning[i - 1]
+                if i - 1 < len(plan.xai.reasoning) and plan.xai.reasoning[i - 1]
+                else f"Selected to perform {desc.lower()} against {step.target}."
+            )
         )
         flags_str = " ".join(step.args) if step.args else "(standard safe defaults)"
         steps_reason.append(
@@ -51,6 +54,8 @@ def enrich_plan(plan: Plan, tools_catalog: list[dict]) -> Plan:
                 "why": llm_reason,
                 "risk": risk,
                 "allowed": allowed,
+                "timeout_s": step.timeout_s,
+                "recovery_of": step.recovery_of,
                 "allow_note": (
                     "Allowed by whitelist policy"
                     if allowed

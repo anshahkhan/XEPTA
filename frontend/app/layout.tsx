@@ -4,9 +4,9 @@ import "./globals.css";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "XEPTA — XAI Exploit Planner & Target Assistant",
+  title: "XEPTA — Explainable Security Assessment Workbench",
   description:
-    "AI-powered penetration testing assistant. Plan authorized recon and vulnerability tests with explainable AI.",
+    "AI-orchestrated authorized reconnaissance, CVE intelligence, and adaptive WSL security assessment workbench.",
 };
 
 export default function RootLayout({

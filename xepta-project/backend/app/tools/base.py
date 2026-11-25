@@ -7,6 +7,7 @@ registry maps names -> tool instances and enforces the whitelist.
 
 from __future__ import annotations
 
+import re
 import shlex
 import shutil
 import subprocess
@@ -14,6 +15,35 @@ import time
 from typing import Optional
 
 from ..models import ToolDef
+
+_WSL_BIN_CACHE: dict[tuple[str, str], str] = {}
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def _clean_terminal_text(text: str) -> str:
+    """Strip ANSI escape sequences and resolve carriage-return progress lines."""
+    if not text:
+        return ""
+    cleaned = _ANSI_ESCAPE_RE.sub("", text)
+    lines: list[str] = []
+    for raw_line in cleaned.split("\n"):
+        if "\r" in raw_line:
+            parts = [p for p in raw_line.split("\r") if p != ""]
+            raw_line = parts[-1] if parts else ""
+        lines.append(raw_line.rstrip())
+    # Collapse runs of >2 blank lines
+    out_lines: list[str] = []
+    blanks = 0
+    for ln in lines:
+        if ln == "":
+            blanks += 1
+            if blanks <= 1:
+                out_lines.append(ln)
+        else:
+            blanks = 0
+            out_lines.append(ln)
+    return "\n".join(out_lines).strip()
 
 
 class Tool:
@@ -40,8 +70,22 @@ class Tool:
     def summarize(self, target: str, stdout: str) -> str:
         return ""
 
+    def recommended_timeout(self, target: str, args: list[str] | None = None) -> int:
+        """Return an adaptive timeout budget (seconds) suited for this tool and flags."""
+        return self.default_timeout()
+
+    def clean_stdout(self, stdout: str) -> str:
+        return _clean_terminal_text(stdout)
+
+    def clean_stderr(self, stderr: str, stdout: str) -> str:
+        """Allow adapters to suppress benign tool warnings surfaced on stderr."""
+        return _clean_terminal_text(stderr)
+
     def default_timeout(self) -> int:
-        return self.cfg.tool_timeout
+        return max(30, min(900, int(getattr(self.cfg, "tool_timeout", 300) or 300)))
+
+    def binary_names(self, command: list[str] | None = None) -> list[str]:
+        return [self.name]
 
     # --- shared helpers -----------------------------------------------------
     def _wsl_prefix(self) -> list[str] | None:
@@ -62,7 +106,11 @@ class Tool:
         """Locate the tool's executable in WSL, SSH remote, or local PATH."""
         wsl_prefix = self._wsl_prefix()
         if wsl_prefix:
+            distro = getattr(self.cfg, "wsl_distro", "")
             for n in names:
+                cached = _WSL_BIN_CACHE.get((distro, n))
+                if cached:
+                    return cached
                 try:
                     probe = subprocess.run(
                         wsl_prefix + ["which", n],
@@ -71,12 +119,14 @@ class Tool:
                         text=True,
                         encoding="utf-8",
                         errors="replace",
-                        timeout=8,
+                        timeout=15,
                         check=False,
                     )
                     resolved = (probe.stdout or "").strip()
                     if probe.returncode == 0 and resolved:
-                        return f"wsl://{self.cfg.wsl_distro}{resolved}"
+                        uri = f"wsl://{distro}{resolved}"
+                        _WSL_BIN_CACHE[(distro, n)] = uri
+                        return uri
                 except Exception:
                     pass
 
@@ -101,6 +151,7 @@ class Tool:
         cmd_str: str,
         binary_found: bool = True,
         summary: str | None = None,
+        timeout_s: int | None = None,
     ) -> dict:
         return {
             "tool": self.name,
@@ -111,12 +162,13 @@ class Tool:
             "stdout": stdout,
             "stderr": stderr,
             "duration_s": round(time.time() - started, 3),
+            "timeout_s": timeout_s,
             "summary": self.summarize(target, stdout) if summary is None else summary,
             "command": cmd_str,
             "binary_found": binary_found,
         }
 
-    def _is_success(self, exit_code: int | None, stdout: str) -> bool:
+    def _is_success(self, exit_code: int | None, stdout: str, stderr: str = "") -> bool:
         if exit_code == 0:
             return True
         if self.name == "ping" and ("packets transmitted" in stdout or "0 received" in stdout):
@@ -144,22 +196,39 @@ class Tool:
                 timeout=timeout_s,
                 check=False,
             )
-            out = proc.stdout or ""
-            err = proc.stderr or ""
-            status = "ok" if self._is_success(proc.returncode, out) else "failed"
-            return self._result(target, args, status, proc.returncode, out, err, started, cmd_str)
+            out = self.clean_stdout(proc.stdout or "")
+            err = self.clean_stderr(_clean_terminal_text(proc.stderr or ""), out)
+            status = "ok" if self._is_success(proc.returncode, out, err) else "failed"
+            return self._result(
+                target,
+                args,
+                status,
+                proc.returncode,
+                out,
+                err,
+                started,
+                cmd_str,
+                timeout_s=timeout_s,
+            )
         except subprocess.TimeoutExpired as exc:
-            out = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+            out_raw = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+            err_raw = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+            out = self.clean_stdout(out_raw)
+            err_clean = _clean_terminal_text(err_raw)
+            err_msg = f"Execution timed out after {timeout_s}s in {env_label}."
+            if err_clean:
+                err_msg = f"{err_clean}\n{err_msg}"
             return self._result(
                 target,
                 args,
                 "failed",
                 None,
                 out,
-                f"Execution timed out after {timeout_s}s in {env_label}.",
+                err_msg,
                 started,
                 cmd_str,
-                summary=f"{self.name} run exceeded timeout limit ({timeout_s}s).",
+                summary=f"{self.name} run exceeded dynamic timeout budget ({timeout_s}s).",
+                timeout_s=timeout_s,
             )
         except Exception as exc:  # noqa: BLE001 - surface any run error
             return self._result(
@@ -172,6 +241,7 @@ class Tool:
                 started,
                 cmd_str,
                 summary="",
+                timeout_s=timeout_s,
             )
 
     def run(
@@ -188,7 +258,9 @@ class Tool:
         command = self.build_command(target, args or [])
         cmd_str = shlex.join(command)
         started = time.time()
-        timeout_s = timeout or self.default_timeout()
+        rec_timeout = self.recommended_timeout(target, args or [])
+        raw_timeout = max(rec_timeout, int(timeout)) if timeout is not None else rec_timeout
+        timeout_s = max(30, min(900, int(raw_timeout)))
 
         if dryrun:
             return self._result(
@@ -200,25 +272,28 @@ class Tool:
                 "",
                 started,
                 cmd_str,
-                binary_found=self.find_bin([self.name]) is not None,
+                binary_found=self.find_bin(self.binary_names(command)) is not None,
                 summary="",
+                timeout_s=timeout_s,
             )
 
         # 1. Preferred sandbox: WSL Linux distribution
         wsl_prefix = self._wsl_prefix()
         if wsl_prefix:
-            if not self.find_bin([self.name]):
+            bins = self.binary_names(command)
+            if not self.find_bin(bins):
                 return self._result(
                     target,
                     args,
                     "failed",
                     None,
                     "",
-                    f"'{self.name}' binary not found in WSL ({self.cfg.wsl_distro}).",
+                    f"'{bins[0]}' binary not found in WSL ({self.cfg.wsl_distro}).",
                     started,
                     cmd_str,
                     binary_found=False,
-                    summary="",
+                    summary=f"'{bins[0]}' is not installed in WSL.",
+                    timeout_s=timeout_s,
                 )
             return self._run_subprocess(
                 wsl_prefix + command,

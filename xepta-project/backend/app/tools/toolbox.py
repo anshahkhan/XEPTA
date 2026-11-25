@@ -21,6 +21,8 @@ from .adapters import (
     TracerouteTool,
     CurlTool,
 )
+from .mcp_client import MCPToolAdapter, load_builtin_mcp_clients
+from .wsl_sandbox import WSLCustomTool, WSLExecTool, WSLInstallTool
 
 _BUILTIN_TOOLS = {
     "nmap": NmapTool,
@@ -36,6 +38,9 @@ _BUILTIN_TOOLS = {
     "sslscan": SslscanTool,
     "traceroute": TracerouteTool,
     "curl": CurlTool,
+    "wsl_run": WSLCustomTool,
+    "wsl_exec": WSLExecTool,
+    "wsl_install": WSLInstallTool,
 }
 
 
@@ -43,8 +48,20 @@ class ToolBox:
     def __init__(self, cfg):
         self.cfg = cfg
         self._tools: dict[str, object] = {}
+        self.mcp_errors: list[str] = []
         for name, cls in _BUILTIN_TOOLS.items():
             self._tools[name] = cls(cfg)
+        self._register_mcp_tools()
+
+    def _register_mcp_tools(self) -> None:
+        for client in load_builtin_mcp_clients(self.cfg):
+            try:
+                for meta in client.list_tools():
+                    name = meta.get("name")
+                    if name and name not in self._tools:
+                        self._tools[name] = MCPToolAdapter(self.cfg, client, meta)
+            except Exception as exc:  # noqa: BLE001
+                self.mcp_errors.append(f"{client.server_name}: {exc}")
 
     def is_allowed(self, name: str) -> bool:
         return name in self.cfg.tool_whitelist
@@ -69,6 +86,7 @@ class ToolBox:
                     "purpose": d.purpose,
                     "allowed": self.is_allowed(name),
                     "risk": d.risk,
+                    "source": getattr(tool, "source", "wsl"),
                 }
             )
         return out

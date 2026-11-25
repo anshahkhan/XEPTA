@@ -28,13 +28,16 @@ class ToolCall:
     tool: str
     target: str
     args: list[str] = field(default_factory=list)
-    status: str = "pending"  # pending | running | ok | failed | denied
+    status: str = "pending"  # pending | running | ok | failed | denied | skipped
     exit_code: Optional[int] = None
     stdout: str = ""
     stderr: str = ""
     duration_s: Optional[float] = None
+    timeout_s: Optional[int] = None
     summary: str = ""
     command: str = ""
+    recovery_of: Optional[str] = None
+    recovery_reason: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -59,6 +62,9 @@ class XAIRecord:
     thinking: list[str] = field(default_factory=list)
     steps_reason: list[dict] = field(default_factory=list)
     excluded_tools: list[dict] = field(default_factory=list)
+    recoveries: list[dict] = field(default_factory=list)
+    decisions: list[dict] = field(default_factory=list)
+    findings_summary: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
