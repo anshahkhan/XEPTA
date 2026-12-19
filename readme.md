@@ -1,4 +1,4 @@
-# XEPTA — XAI Exploit Planner & Target Assistant
+# XEPTA - XAI Exploit Planner & Target Assistant
 
 XEPTA is an **Explainable AI (XAI) Penetration Testing & Security Assessment Workbench**. It combines an iterative **ReAct** agent loop, live **Server-Sent Events (SSE)** streaming in a Next.js UI, an allow-listed **WSL Ubuntu** execution sandbox, and a built-in **MCP Security Intelligence** server to plan, explain, and execute authorized reconnaissance and vulnerability-assessment workflows.
 
